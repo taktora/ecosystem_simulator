@@ -24,7 +24,8 @@ var CONFIG = {
     reproduceAt: 70,    // このエネルギー以上で繁殖
     maxEnergy: 100,
     gain: 12,           // 植物1つから得るエネルギー
-    fleeRadius: 22,     // この距離に捕食動物がいたら逃げる（0 で無効）
+    fleeRadius: 26,     // この距離に捕食動物がいたら逃げる（0 で無効）
+    separation: 8,      // この距離より近い同種から離れる（0 で無効）
     radius: 4,
   },
   predator: {
@@ -36,6 +37,7 @@ var CONFIG = {
     reproduceAt: 140,
     maxEnergy: 200,
     gain: 40,           // 草食動物1体から得るエネルギー
+    separation: 12,
     radius: 6,
   },
   wander: {

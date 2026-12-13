@@ -136,6 +136,49 @@ test('逃走: 近くに捕食動物がいれば、餌より逃走を優先する
   assertEq(w.plants.length, 1, '逃走中は食べない');
 });
 
+test('分離: 同じ獲物を追う捕食動物が重ならない', function () {
+  var w = emptyWorld();
+  var p1 = Simulation.makeAnimal(w, 'predator', 100, 100, 100);
+  var p2 = Simulation.makeAnimal(w, 'predator', 100, 100, 100); // 完全に同じ位置から開始
+  w.predators.push(p1, p2);
+  w.herbivores.push(Simulation.makeAnimal(w, 'herbivore', 160, 100, 1e6));
+  w.config.herbivore.fleeRadius = 0; // 獲物は動かさない
+  w.config.herbivore.speed = 0;
+  for (var i = 0; i < 20; i++) Simulation.step(w);
+  var d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+  assert(d > w.config.predator.radius, '離れている: ' + d);
+});
+
+test('分離: 同じ天敵から逃げる草食動物が重ならない', function () {
+  var w = emptyWorld(function (c) { c.herbivore.reproduceAt = 1e9; c.herbivore.maxEnergy = 1e9; });
+  var hs = [];
+  for (var i = 0; i < 5; i++) hs.push(Simulation.makeAnimal(w, 'herbivore', 5, 5, 1e6));
+  w.herbivores = hs;
+  var p = Simulation.makeAnimal(w, 'predator', 14, 14, 1e6); // 角 (0,0) にいても逃走範囲内に留まる位置
+  w.predators.push(p);
+  w.config.predator.speed = 0;   // 天敵は動かさず、草食動物を角へ追い込む
+  w.config.predator.eatRadius = 0;
+  for (var s = 0; s < 60; s++) Simulation.step(w);
+  for (var a = 0; a < hs.length; a++)
+    for (var b = a + 1; b < hs.length; b++) {
+      var d = Math.hypot(hs[a].x - hs[b].x, hs[a].y - hs[b].y);
+      assert(d > 1, '重なっている: ' + a + ',' + b + ' d=' + d);
+    }
+});
+
+test('分離: 押し出し量は speed を超えない', function () {
+  var w = emptyWorld(function (c) { c.herbivore.vision = 0; c.wander.turnRate = 0; });
+  var hs = [];
+  for (var i = 0; i < 10; i++) hs.push(Simulation.makeAnimal(w, 'herbivore', 300, 300, 50));
+  hs.forEach(function (h) { h.angle = 0; });
+  w.herbivores = hs;
+  Simulation.step(w);
+  var maxMove = w.config.herbivore.speed * 2 + 1e-9; // 歩行 speed + 分離 speed
+  hs.forEach(function (h) {
+    assert(Math.hypot(h.x - 300, h.y - 300) <= maxMove, 'moved too far');
+  });
+});
+
 test('繁殖: 閾値以上で子が生まれ、エネルギーが保存される', function () {
   var w = emptyWorld();
   var spec = w.config.herbivore;

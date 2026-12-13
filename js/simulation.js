@@ -87,6 +87,7 @@ var Simulation = (function () {
       } else {
         wander(world, a, spec.speed);
       }
+      separate(world, a, animals, spec);
       clampToWorld(world, a);
 
       a.energy -= spec.energyCost;
@@ -139,6 +140,39 @@ var Simulation = (function () {
     a.angle = dx === 0 && dy === 0 ? a.angle : Math.atan2(dy, dx);
     a.x += Math.cos(a.angle) * speed;
     a.y += Math.sin(a.angle) * speed;
+  }
+
+  // 近すぎる同種から離れる（Boids の分離）。同じ獲物を追う・同じ天敵から逃げると
+  // 移動が完全に一致して重なったまま離れなくなるため。押し出し量は speed までに抑え、
+  // 追跡・逃走の動きを打ち消さないようにする。
+  function separate(world, a, sameList, spec) {
+    var r = spec.separation;
+    if (!r) return;
+    var px = 0, py = 0;
+    for (var i = 0; i < sameList.length; i++) {
+      var o = sameList[i];
+      if (o === a || o.dead) continue;
+      var dx = a.x - o.x;
+      var dy = a.y - o.y;
+      var d2 = dx * dx + dy * dy;
+      if (d2 >= r * r) continue;
+      var d = Math.sqrt(d2);
+      if (d === 0) {
+        // 完全に同じ位置なら向きが決まらないので乱数で決める
+        var t = world.rand() * Math.PI * 2;
+        dx = Math.cos(t);
+        dy = Math.sin(t);
+        d = 1;
+      }
+      var push = (r - Math.sqrt(d2)) / r; // 近いほど強く (0〜1)
+      px += (dx / d) * push;
+      py += (dy / d) * push;
+    }
+    var len = Math.sqrt(px * px + py * py);
+    if (len === 0) return;
+    var s = Math.min(spec.speed, len * spec.speed);
+    a.x += (px / len) * s;
+    a.y += (py / len) * s;
   }
 
   function wander(world, a, speed) {
