@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>テスト - 生態系シミュレーター</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; }
+    .ok { color: #1a7f37; }
+    .ng { color: #cf222e; }
+    li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <h1>テスト結果</h1>
+  <p id="summary"></p>
+  <ul id="results"></ul>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/random.js"></script>
+  <script src="../js/simulation.js"></script>
+  <script src="tests.js"></script>
+  <script>
+    var results = runTests();
+    var ul = document.getElementById('results');
+    results.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = r.ok ? 'ok' : 'ng';
+      li.textContent = (r.ok ? '✔ ' : '✘ ') + r.name + (r.ok ? '' : ' — ' + r.error);
+      ul.appendChild(li);
+    });
+    var failed = results.filter(function (r) { return !r.ok; }).length;
+    var summary = document.getElementById('summary');
+    summary.textContent = (results.length - failed) + ' / ' + results.length + ' passed';
+    summary.className = failed ? 'ng' : 'ok';
+  </script>
+</body>
+</html>

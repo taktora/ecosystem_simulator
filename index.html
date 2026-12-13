@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>箱庭生態系シミュレーター</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>箱庭生態系シミュレーター</h1>
+  </header>
+  <main>
+    <canvas id="field"></canvas>
+    <aside>
+      <section class="controls">
+        <button id="toggle">一時停止</button>
+        <button id="reset">リセット</button>
+        <label>速度 <input id="speed" type="range" min="1" max="10" value="1"> <span id="speedLabel">×1</span></label>
+      </section>
+      <section class="stats">
+        <div class="stat plant"><span class="dot"></span>植物 <b id="countPlant">0</b></div>
+        <div class="stat herbivore"><span class="dot"></span>草食動物 <b id="countHerbivore">0</b></div>
+        <div class="stat predator"><span class="dot"></span>捕食動物 <b id="countPredator">0</b></div>
+        <div class="step">ステップ <b id="stepCount">0</b></div>
+      </section>
+      <section>
+        <h2>個体数の推移</h2>
+        <canvas id="chart" width="360" height="220"></canvas>
+      </section>
+    </aside>
+  </main>
+
+  <!-- ES Modules は file:// で CORS エラーになるため、通常の script を依存順に読み込む -->
+  <script src="js/config.js"></script>
+  <script src="js/random.js"></script>
+  <script src="js/simulation.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
