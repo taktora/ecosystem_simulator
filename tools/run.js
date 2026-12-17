@@ -6,7 +6,7 @@
 //
 // 引数:
 //   --seed  N   乱数シード（既定 1）
-//   --steps N   実行ステップ数（既定 30000）。両種とも絶滅したら早めに終了する
+//   --steps N   実行ステップ数（既定 30000）。動物がすべて絶滅したら早めに終了する
 //   --runs  N   seed から連番で N 回実行する（既定 1）
 //   --out   F   出力ファイル（runs が 1 のときのみ。既定 data/seed<seed>.csv）
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -33,11 +33,12 @@ for (var r = 0; r < opts.runs; r++) {
   var world = Simulation.createWorld(CONFIG, seed);
   while (world.steps < opts.steps) {
     Simulation.step(world);
-    if (world.herbivores.length === 0 && world.predators.length === 0) break;
+    // 動物がすべて絶滅したら早めに終了する
+    if (CONFIG.animals.every(function (t) { return world.pop[t].length === 0; })) break;
   }
   var out = opts.out && opts.runs === 1 ? opts.out : path.join(root, 'data', 'seed' + seed + '.csv');
-  fs.writeFileSync(out, Simulation.historyToCsv(world.history));
+  fs.writeFileSync(out, Simulation.historyToCsv(world));
   var c = Simulation.counts(world);
-  console.log('seed ' + seed + ': ' + world.steps + ' steps, final plant/herbivore/predator = ' +
-    c.plant + '/' + c.herbivore + '/' + c.predator + ' -> ' + path.relative(process.cwd(), out));
+  console.log('seed ' + seed + ': ' + world.steps + ' steps, final ' +
+    Object.keys(c).map(function (k) { return k + '=' + c[k]; }).join(' ') + ' -> ' + path.relative(process.cwd(), out));
 }

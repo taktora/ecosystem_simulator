@@ -18,12 +18,9 @@
         <button id="download">CSV保存</button>
         <label>速度 <input id="speed" type="range" min="1" max="10" value="1"> <span id="speedLabel">×1</span></label>
       </section>
-      <section class="stats">
-        <div class="stat plant"><span class="dot"></span>植物 <b id="countPlant">0</b></div>
-        <div class="stat herbivore"><span class="dot"></span>草食動物 <b id="countHerbivore">0</b></div>
-        <div class="stat predator"><span class="dot"></span>捕食動物 <b id="countPredator">0</b></div>
-        <div class="step">ステップ <b id="stepCount">0</b></div>
-      </section>
+      <!-- 種ごとの個体数（グラフの凡例を兼ねる）。項目は main.js が CONFIG から作る -->
+      <section class="stats" id="stats"></section>
+      <div class="step">ステップ <b id="stepCount">0</b></div>
       <section>
         <h2>個体数の推移</h2>
         <canvas id="chart" width="360" height="220"></canvas>

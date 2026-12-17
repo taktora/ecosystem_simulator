@@ -13,11 +13,23 @@
     download: document.getElementById('download'),
     speed: document.getElementById('speed'),
     speedLabel: document.getElementById('speedLabel'),
-    plant: document.getElementById('countPlant'),
-    herbivore: document.getElementById('countHerbivore'),
-    predator: document.getElementById('countPredator'),
+    stats: document.getElementById('stats'),
     step: document.getElementById('stepCount'),
   };
+
+  var LABELS = {
+    grass: '草', corpse: '死体', mouse: 'ネズミ', deer: 'シカ',
+    boar: 'イノシシ', wolf: 'オオカミ', decomposer: '分解者',
+  };
+  var keys = Simulation.populationKeys(CONFIG);
+  var countEls = {};
+  keys.forEach(function (k) {
+    var div = document.createElement('div');
+    div.className = 'stat';
+    div.innerHTML = '<span class="dot" style="background:' + COLORS[k] + '"></span>' + LABELS[k] + ' <b>0</b>';
+    ui.stats.appendChild(div);
+    countEls[k] = div.querySelector('b');
+  });
 
   var world = Simulation.createWorld(CONFIG);
   var paused = false;
@@ -34,7 +46,7 @@
   // 個体数推移の全履歴を CSV で保存する。ファイル名にシードとステップ数を入れ、
   // 同じ条件を tools/run.js で再現できるようにする。
   ui.download.addEventListener('click', function () {
-    var csv = Simulation.historyToCsv(world.history);
+    var csv = Simulation.historyToCsv(world);
     var blob = new Blob([csv], { type: 'text/csv' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -49,11 +61,9 @@
 
   function draw() {
     renderWorld(fieldCtx, world);
-    renderChart(chartCtx, world.history.slice(-CONFIG.history.chartPoints), chart.width, chart.height);
+    renderChart(chartCtx, world.history.slice(-CONFIG.history.chartPoints), keys, chart.width, chart.height);
     var c = Simulation.counts(world);
-    ui.plant.textContent = c.plant;
-    ui.herbivore.textContent = c.herbivore;
-    ui.predator.textContent = c.predator;
+    keys.forEach(function (k) { countEls[k].textContent = c[k]; });
     ui.step.textContent = world.steps;
   }
 

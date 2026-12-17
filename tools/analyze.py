@@ -2,12 +2,15 @@
 
 画面の「CSV保存」または tools/run.js が出力した CSV を読み、次を出力する。
   - 標準出力: ファイルごとの要約（個体数の統計、絶滅ステップ、振動の周期、捕食者の遅れ、出生・死亡率）
-  - <CSV名>.png: 個体数・平均エネルギー・出生/死亡の推移グラフ
-  - 複数ファイルを渡した場合: data/summary.csv に要約を1行ずつまとめる
+  - <CSV名>.png: 個体数・平均エネルギー・物質循環（死体と草の出入り）の推移グラフ
+  - 複数ファイルを渡した場合: CSV と同じフォルダの summary.csv に要約を1行ずつまとめる
+
+種の構成は CSV の列から読み取る（<種>Born 列がある種を動物、<種>Eaten 列がある種を個体数の列とみなす）。
+そのため種を増減しても、このスクリプトは変更なしで動く。
 
 使い方:
   python tools/analyze.py data/seed1.csv
-  python tools/analyze.py data/*.csv --burn-in 0.2
+  python tools/analyze.py "data/seed*.csv" --burn-in 0.2 --lag deer,wolf
 
 依存: numpy, matplotlib（pandas は Windows のアプリ制御で DLL がブロックされる環境があるため使わない）
 """
@@ -19,17 +22,29 @@ import sys
 
 import numpy as np
 
-SPECIES = ["plant", "herbivore", "predator"]
-COLORS = {"plant": "#3f9b4f", "herbivore": "#3a78c2", "predator": "#d0453a"}
+# 画面（js/renderer.js）と同じ色。知らない種は matplotlib の既定色になる。
+COLORS = {
+    "grass": "#3f9b4f", "corpse": "#6f5f52", "mouse": "#8e8e8e", "deer": "#e08a2e",
+    "boar": "#6b4226", "wolf": "#d0453a", "decomposer": "#b3a57a",
+}
 
 
 def load(path):
-    """CSV を {列名: numpy配列} で返す。"""
+    """CSV を (列名のリスト, {列名: numpy配列}) で返す。"""
     with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        rows = list(reader)
+        cols = reader.fieldnames
     if not rows:
         raise ValueError(f"{path}: データ行がありません")
-    return {k: np.array([float(r[k]) for r in rows]) for k in rows[0]}
+    return cols, {k: np.array([float(r[k]) for r in rows]) for k in cols}
+
+
+def species_of(cols):
+    """(個体数の列, 動物の列) を CSV の列から決める。"""
+    animals = [c[:-4] for c in cols if c.endswith("Born")]
+    pops = [c for c in cols if c + "Eaten" in cols]
+    return pops, animals
 
 
 def extinction_step(step, counts):
@@ -56,8 +71,8 @@ def dominant_period(x, dt):
     return None, None
 
 
-def predator_lag(prey, pred, dt, max_lag_steps=3000):
-    """捕食者の増減が被食者から何ステップ遅れるか（相互相関が最大になる遅れ）。"""
+def lag(prey, pred, dt, max_lag_steps=3000):
+    """捕食者の増減が被食者から何ステップ遅れるか（相互相関が最大になる遅れ）と、その相関。"""
     a = prey - prey.mean()
     b = pred - pred.mean()
     if not a.any() or not b.any():
@@ -67,72 +82,82 @@ def predator_lag(prey, pred, dt, max_lag_steps=3000):
         r = np.corrcoef(a[: len(a) - k], b[k:])[0, 1]
         if r > best_r:
             best_k, best_r = k, r
-    return int(best_k * dt), float(best_r)
+    return int(best_k * dt), round(float(best_r), 2)
 
 
-def summarize(path, burn_in):
-    d = load(path)
+def summarize(path, burn_in, lag_pair):
+    cols, d = load(path)
+    pops, animals = species_of(cols)
     step = d["step"]
     dt = step[1] - step[0] if len(step) > 1 else 1
     start = int(len(step) * burn_in)  # 初期状態の影響を除くため先頭を捨てる
     s = {"file": os.path.basename(path), "steps": int(step[-1])}
 
-    for sp in SPECIES:
+    for sp in pops:
         x = d[sp][start:]
         s[f"{sp}_mean"] = round(float(x.mean()), 1)
         s[f"{sp}_std"] = round(float(x.std()), 1)
         s[f"{sp}_min"] = int(x.min())
         s[f"{sp}_max"] = int(x.max())
-    s["herbivore_extinct_at"] = extinction_step(step, d["herbivore"])
-    s["predator_extinct_at"] = extinction_step(step, d["predator"])
+    for sp in animals:
+        s[f"{sp}_extinct_at"] = extinction_step(step, d[sp])
+        s[f"{sp}_period"], s[f"{sp}_period_ac"] = dominant_period(d[sp][start:], dt)
 
-    h, p = d["herbivore"][start:], d["predator"][start:]
-    s["herbivore_period"], s["herbivore_period_ac"] = dominant_period(h, dt)
-    s["predator_period"], s["predator_period_ac"] = dominant_period(p, dt)
-    s["predator_lag"], s["lag_corr"] = predator_lag(h, p, dt)
-    if s["lag_corr"] is not None:
-        s["lag_corr"] = round(s["lag_corr"], 2)
+    prey, pred = lag_pair
+    if prey in d and pred in d:
+        s["lag_pair"] = f"{prey}->{pred}"
+        s["lag"], s["lag_corr"] = lag(d[prey][start:], d[pred][start:], dt)
 
-    # 100 ステップ・1 個体あたりの出生・死亡（個体数で割って種の規模の違いをならす）
+    # 100 ステップ・1 個体あたりの出生・餓死・被食（個体数で割って種の規模の違いをならす）
     span = (step[-1] - step[start]) / 100 or 1
-    for sp, events in [("herbivore", ["Born", "Starved", "Eaten"]), ("predator", ["Born", "Starved"])]:
+    for sp in animals:
         mean_pop = d[sp][start:].mean() or 1
-        for e in events:
+        for e in ["Born", "Starved", "Eaten"]:
             s[f"{sp}_{e.lower()}_rate"] = round(float(d[sp + e][start + 1:].sum() / span / mean_pop), 3)
-    return s, d
+    return s, cols, d
 
 
-def plot(path, d):
+def smooth(x, w):
+    return np.convolve(x, np.ones(w) / w, mode="same")
+
+
+def plot(path, cols, d):
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    pops, animals = species_of(cols)
     step = d["step"]
-    fig, ax = plt.subplots(3, 1, figsize=(10, 9), sharex=True)
-    for sp in SPECIES:
-        ax[0].plot(step, d[sp], color=COLORS[sp], label=sp, lw=1.2)
-    ax[0].set_ylabel("population")
-    ax[0].legend(loc="upper right")
+    fig, ax = plt.subplots(3, 1, figsize=(11, 10), sharex=True)
 
-    ax[1].plot(step, d["herbivoreEnergy"], color=COLORS["herbivore"], label="herbivore", lw=1)
-    ax[1].plot(step, d["predatorEnergy"], color=COLORS["predator"], label="predator", lw=1)
+    for sp in pops:
+        ax[0].plot(step, d[sp], color=COLORS.get(sp), label=sp, lw=1.1)
+    # 種によって桁が違う（オオカミ十数頭と分解者数百）ので、少ない種も見えるよう対数に近い軸にする
+    ax[0].set_yscale("symlog", linthresh=10)
+    ax[0].set_ylabel("population (symlog)")
+    ax[0].legend(loc="upper right", ncol=4, fontsize=8)
+
+    for sp in animals:
+        ax[1].plot(step, d[sp + "Energy"], color=COLORS.get(sp), label=sp, lw=0.9)
     ax[1].set_ylabel("mean energy")
-    ax[1].legend(loc="upper right")
+    ax[1].legend(loc="upper right", ncol=5, fontsize=8)
 
+    # 物質循環: 死体の発生・分解・朽ち、草の自然発生・肥料・被食
     w = max(1, len(step) // 200)  # 出来事の件数はばらつくので移動平均でならす
-    kernel = np.ones(w) / w
     for key, color, ls in [
-        ("herbivoreBorn", COLORS["herbivore"], "-"),
-        ("herbivoreEaten", COLORS["herbivore"], ":"),
-        ("herbivoreStarved", COLORS["herbivore"], "--"),
-        ("predatorBorn", COLORS["predator"], "-"),
-        ("predatorStarved", COLORS["predator"], "--"),
+        ("corpseCreated", COLORS["corpse"], "-"),
+        ("corpseEaten", COLORS["decomposer"], "-"),
+        ("corpseDecayed", COLORS["corpse"], ":"),
+        ("grassSpawned", COLORS["grass"], ":"),
+        ("grassFertilized", COLORS["grass"], "-"),
+        ("grassEaten", COLORS["grass"], "--"),
     ]:
-        ax[2].plot(step, np.convolve(d[key], kernel, mode="same"), color=color, ls=ls, label=key, lw=1)
+        if key in d:
+            ax[2].plot(step, smooth(d[key], w), color=color, ls=ls, label=key, lw=1)
     ax[2].set_ylabel(f"events / record (avg of {w})")
     ax[2].set_xlabel("step")
-    ax[2].legend(loc="upper right", fontsize=8, ncol=2)
+    ax[2].legend(loc="upper right", fontsize=8, ncol=3)
 
     fig.suptitle(os.path.basename(path))
     fig.tight_layout()
@@ -142,24 +167,28 @@ def plot(path, d):
     return out
 
 
-def print_summary(s):
+def print_summary(s, cols):
+    pops, animals = species_of(cols)
     print(f"== {s['file']}  ({s['steps']} steps)")
-    for sp in SPECIES:
-        print(f"  {sp:9s} mean {s[sp + '_mean']:7.1f}  std {s[sp + '_std']:6.1f}  "
-              f"min {s[sp + '_min']:4d}  max {s[sp + '_max']:4d}")
-    print(f"  extinct   herbivore {s['herbivore_extinct_at']}  predator {s['predator_extinct_at']}")
-    print(f"  period    herbivore {s['herbivore_period']} (ac={s['herbivore_period_ac']})  "
-          f"predator {s['predator_period']} (ac={s['predator_period_ac']}) steps  ※ac が小さいと周期は曖昧")
-    print(f"  lag       predator follows herbivore by {s['predator_lag']} steps (r={s['lag_corr']})  ※r が小さいと遅れは曖昧")
-    print(f"  rates /100steps/individual  herbivore born {s['herbivore_born_rate']} "
-          f"starved {s['herbivore_starved_rate']} eaten {s['herbivore_eaten_rate']} | "
-          f"predator born {s['predator_born_rate']} starved {s['predator_starved_rate']}")
+    print(f"  {'':11s}{'mean':>7s}{'std':>7s}{'min':>6s}{'max':>6s}  {'extinct':>8s}  {'period(ac)':>12s}"
+          f"  {'born':>6s}{'starved':>8s}{'eaten':>7s}  (rates: /100steps/individual)")
+    for sp in pops:
+        line = f"  {sp:11s}{s[sp + '_mean']:7.1f}{s[sp + '_std']:7.1f}{s[sp + '_min']:6d}{s[sp + '_max']:6d}"
+        if sp in animals:
+            period = f"{s[sp + '_period']}({s[sp + '_period_ac']})" if s[sp + "_period"] else "-"
+            line += (f"  {str(s[sp + '_extinct_at'] or '-'):>8s}  {period:>12s}"
+                     f"  {s[sp + '_born_rate']:6.3f}{s[sp + '_starved_rate']:8.3f}{s[sp + '_eaten_rate']:7.3f}")
+        print(line)
+    if "lag" in s:
+        print(f"  lag {s['lag_pair']}: {s['lag']} steps (r={s['lag_corr']})"
+              "  ※ac / r が小さい（目安 0.3 未満）と周期・遅れは曖昧")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+", help="CSV ファイル（ワイルドカード可）")
     ap.add_argument("--burn-in", type=float, default=0.1, help="統計から除く先頭の割合（既定 0.1）")
+    ap.add_argument("--lag", default="deer,wolf", help="遅れを調べる 被食者,捕食者 の組（既定 deer,wolf）")
     ap.add_argument("--no-plot", action="store_true", help="グラフを出力しない")
     args = ap.parse_args()
 
@@ -169,10 +198,10 @@ def main():
 
     rows = []
     for path in paths:
-        s, d = summarize(path, args.burn_in)
-        print_summary(s)
+        s, cols, d = summarize(path, args.burn_in, args.lag.split(","))
+        print_summary(s, cols)
         if not args.no_plot:
-            print("  plot ->", plot(path, d))
+            print("  plot ->", plot(path, cols, d))
         rows.append(s)
 
     if len(rows) > 1:

@@ -1,7 +1,6 @@
 // 個体数推移の折れ線グラフ（外部ライブラリを使わず自前実装）。history を読むだけ。
-var CHART_SERIES = ['plant', 'herbivore', 'predator'];
-
-function renderChart(ctx, history, width, height) {
+// series: 描く列の名前（色は COLORS[列名]）
+function renderChart(ctx, history, series, width, height) {
   var pad = { left: 40, right: 10, top: 10, bottom: 22 };
   var w = width - pad.left - pad.right;
   var h = height - pad.top - pad.bottom;
@@ -13,8 +12,8 @@ function renderChart(ctx, history, width, height) {
 
   var max = 10;
   for (var i = 0; i < history.length; i++) {
-    for (var s = 0; s < CHART_SERIES.length; s++) {
-      max = Math.max(max, history[i][CHART_SERIES[s]]);
+    for (var s = 0; s < series.length; s++) {
+      max = Math.max(max, history[i][series[s]]);
     }
   }
   max = niceCeil(max);
@@ -43,8 +42,8 @@ function renderChart(ctx, history, width, height) {
   // 系列
   var n = history.length;
   ctx.lineWidth = 2;
-  for (s = 0; s < CHART_SERIES.length; s++) {
-    var key = CHART_SERIES[s];
+  for (s = 0; s < series.length; s++) {
+    var key = series[s];
     ctx.strokeStyle = COLORS[key];
     ctx.beginPath();
     for (i = 0; i < n; i++) {
