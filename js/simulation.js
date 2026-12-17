@@ -3,14 +3,29 @@
 var Simulation = (function () {
   var nextId = 1;
 
+  // history の1行の列（CSV の列順もこれ）。分析しやすいよう、個体数に加えて
+  // 平均エネルギーと「前回の記録以降に起きた出来事の件数」を残す。
+  var HISTORY_COLUMNS = [
+    'step',
+    'plant', 'herbivore', 'predator',
+    'herbivoreEnergy', 'predatorEnergy',   // 生存個体の平均エネルギー
+    'plantSpawned', 'plantEaten',
+    'herbivoreBorn', 'herbivoreStarved', 'herbivoreEaten',
+    'predatorBorn', 'predatorStarved',
+  ];
+  var EVENT_KEYS = HISTORY_COLUMNS.slice(6);
+
   function createWorld(config, seed) {
+    if (seed === undefined) seed = Date.now();
     var world = {
       config: config,
-      rand: createRandom(seed === undefined ? Date.now() : seed),
+      seed: seed,
+      rand: createRandom(seed),
       steps: 0,
       plants: [],
       herbivores: [],
       predators: [],
+      events: emptyEvents(),
       history: [],
     };
     var i;
@@ -82,6 +97,7 @@ var Simulation = (function () {
         moveToward(a, target, spec.speed);
         if (dist2(a, target) <= spec.eatRadius * spec.eatRadius) {
           target.dead = true;
+          world.events[target.type + 'Eaten']++;
           a.energy = Math.min(spec.maxEnergy, a.energy + spec.gain);
         }
       } else {
@@ -93,6 +109,7 @@ var Simulation = (function () {
       a.energy -= spec.energyCost;
       if (a.energy <= 0) {
         a.dead = true;
+        world.events[a.type + 'Starved']++;
         continue;
       }
 
@@ -103,6 +120,7 @@ var Simulation = (function () {
         var child = makeAnimal(world, a.type, a.x + (world.rand() - 0.5) * 10, a.y + (world.rand() - 0.5) * 10, half);
         clampToWorld(world, child);
         newborns.push(child);
+        world.events[a.type + 'Born']++;
       }
     }
   }
@@ -198,7 +216,10 @@ var Simulation = (function () {
     var p = world.config.plant;
     for (var i = 0; i < p.spawnPerStep; i++) {
       if (world.plants.length >= p.max) return;
-      if (world.rand() < p.spawnChance) world.plants.push(makePlant(world));
+      if (world.rand() < p.spawnChance) {
+        world.plants.push(makePlant(world));
+        world.events.plantSpawned++;
+      }
     }
   }
 
@@ -220,17 +241,48 @@ var Simulation = (function () {
     };
   }
 
+  function emptyEvents() {
+    var e = {};
+    for (var i = 0; i < EVENT_KEYS.length; i++) e[EVENT_KEYS[i]] = 0;
+    return e;
+  }
+
+  function meanEnergy(list) {
+    if (list.length === 0) return 0;
+    var sum = 0;
+    for (var i = 0; i < list.length; i++) sum += list[i].energy;
+    return sum / list.length;
+  }
+
+  // 全期間を残す（分析用）。グラフは末尾だけを描く。出来事の件数は記録ごとにリセットする。
   function record(world) {
-    var c = counts(world);
-    c.step = world.steps;
-    world.history.push(c);
-    if (world.history.length > world.config.history.maxLength) world.history.shift();
+    var row = counts(world);
+    row.step = world.steps;
+    row.herbivoreEnergy = meanEnergy(world.herbivores);
+    row.predatorEnergy = meanEnergy(world.predators);
+    for (var i = 0; i < EVENT_KEYS.length; i++) row[EVENT_KEYS[i]] = world.events[EVENT_KEYS[i]];
+    world.history.push(row);
+    world.events = emptyEvents();
+  }
+
+  function historyToCsv(history) {
+    var lines = [HISTORY_COLUMNS.join(',')];
+    for (var i = 0; i < history.length; i++) {
+      var row = history[i];
+      lines.push(HISTORY_COLUMNS.map(function (k) {
+        var v = row[k];
+        return Number.isInteger(v) ? String(v) : v.toFixed(3);
+      }).join(','));
+    }
+    return lines.join('\n') + '\n';
   }
 
   return {
+    HISTORY_COLUMNS: HISTORY_COLUMNS,
     createWorld: createWorld,
     step: step,
     counts: counts,
+    historyToCsv: historyToCsv,
     makePlant: makePlant,
     makeAnimal: makeAnimal,
   };

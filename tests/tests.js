@@ -230,13 +230,59 @@ test('植物: 自然発生し、上限を超えない', function () {
   assertEq(w.plants.length, 50);
 });
 
-test('履歴: history.every ごとに記録され、maxLength を超えない', function () {
-  var w = emptyWorld(function (c) { c.history.every = 2; c.history.maxLength = 10; });
+test('履歴: history.every ごとに記録され、全期間を保持する', function () {
+  var w = emptyWorld(function (c) { c.history.every = 2; });
   for (var i = 0; i < 4; i++) Simulation.step(w);
   assertEq(w.history.length, 3, '初期 + 2回');
   assertEq(w.history[2].step, 4);
-  for (i = 0; i < 100; i++) Simulation.step(w);
-  assertEq(w.history.length, 10);
+  for (i = 0; i < 1000; i++) Simulation.step(w);
+  assertEq(w.history.length, 503, '古い記録を捨てない');
+  assertEq(w.history[0].step, 0);
+});
+
+test('履歴: 全列がそろい、出来事の件数は記録ごとにリセットされる', function () {
+  var w = emptyWorld(function (c) { c.history.every = 1; });
+  var h = Simulation.makeAnimal(w, 'herbivore', 100, 100, 30);
+  w.herbivores.push(h);
+  w.plants.push(Simulation.makePlant(w, 102, 100));
+  Simulation.step(w);
+  Simulation.step(w);
+  Simulation.HISTORY_COLUMNS.forEach(function (k) {
+    assert(typeof w.history[1][k] === 'number', '列がない: ' + k);
+  });
+  assertEq(w.history[1].plantEaten, 1, '1ステップ目に食べた');
+  assertEq(w.history[2].plantEaten, 0, '次の記録ではリセット');
+  assertNear(w.history[1].herbivoreEnergy, h.energy + w.config.herbivore.energyCost, 1e-9, '平均エネルギー');
+});
+
+test('履歴: 個体数の増減が出来事の件数と一致する', function () {
+  var w = Simulation.createWorld(CONFIG, 5);
+  for (var i = 0; i < 5000; i++) Simulation.step(w);
+  for (var r = 1; r < w.history.length; r++) {
+    var a = w.history[r - 1], b = w.history[r];
+    assertEq(b.plant, a.plant + b.plantSpawned - b.plantEaten, 'plant @' + b.step);
+    assertEq(b.herbivore, a.herbivore + b.herbivoreBorn - b.herbivoreStarved - b.herbivoreEaten, 'herbivore @' + b.step);
+    assertEq(b.predator, a.predator + b.predatorBorn - b.predatorStarved, 'predator @' + b.step);
+  }
+});
+
+test('CSV: ヘッダーと行数・値が履歴と一致する', function () {
+  var w = Simulation.createWorld(CONFIG, 3);
+  for (var i = 0; i < 50; i++) Simulation.step(w);
+  var lines = Simulation.historyToCsv(w.history).trim().split('\n');
+  assertEq(lines[0], Simulation.HISTORY_COLUMNS.join(','));
+  assertEq(lines.length, w.history.length + 1);
+  var last = lines[lines.length - 1].split(',');
+  var row = w.history[w.history.length - 1];
+  Simulation.HISTORY_COLUMNS.forEach(function (k, j) {
+    assertNear(Number(last[j]), row[k], 0.001, k);
+  });
+});
+
+test('CSV: 個体がいない時刻も平均エネルギーは 0 として出力される', function () {
+  var w = emptyWorld();
+  var csv = Simulation.historyToCsv(w.history);
+  assert(csv.indexOf('NaN') === -1 && csv.indexOf('undefined') === -1, csv);
 });
 
 test('再現性: 同じシードなら同じ結果になる', function () {

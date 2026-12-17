@@ -19,7 +19,9 @@
 | `js/random.js` | シード付き乱数 (mulberry32) | — |
 | `js/simulation.js` | world の生成と `step()`、統計、履歴 | DOM / Canvas / `window` に触れない。`Math.random` を使わない（`world.rand` を使う） |
 | `js/renderer.js` / `js/chart.js` | 描画 | world の状態を変更しない |
-| `js/main.js` | ループ制御と UI の配線 | シミュレーションのルールを書かない |
+| `js/main.js` | ループ制御と UI の配線、CSV 保存 | シミュレーションのルールを書かない |
+| `tools/run.js` | 画面なしの実行と CSV 出力（Node） | ロジックを複製しない（`js/` を `vm` で読み込む） |
+| `tools/analyze.py` | CSV の要約とグラフ | CSV の列以外の前提を持たない |
 
 `simulation.js` は Node でもそのまま動くこと（テストが `vm` で読み込むため）。
 
@@ -33,6 +35,14 @@
 - **世界の端は壁。** `clampToWorld` で押し戻し、向きを反転させる。
 - **近くの個体は全件ループで探す。** 個体数は数百規模の想定。遅くなったと計測で確認できた場合にだけ、空間分割を検討する。
 - **速度は「1フレームあたりのステップ数」で表す。** タイマー間隔は変えない。
+
+## データ記録
+
+- **`world.history` は全期間を保持する（分析用）。** グラフは `history.slice(-chartPoints)` で末尾だけを描く。古い記録を捨てない。
+- **列は `Simulation.HISTORY_COLUMNS` で一元管理する。** CSV の列順もこれに従う。列を増やすときはここに足し、`record()` と `tools/analyze.py` を合わせて直す。既存の列名は変えない（保存済みの CSV が読めなくなるため）。
+- **出来事（出生・餓死・捕食・発生）は `world.events` で数え、`record()` のたびにリセットする。** 個体を増減させる処理を足したら、必ず対応する件数も数える。「個体数の増減 = 出来事の件数の合計」をテストで確認している。
+- **画面と `tools/run.js` は同じシードなら同じ CSV を出す。** シミュレーションに `Math.random` や時刻を持ち込まないこと。
+- **分析では pandas を使わない。** この PC では Windows のアプリ制御が pandas の DLL をブロックする。`numpy`、`matplotlib`、標準の `csv` を使う。
 
 ## バランス調整
 
@@ -50,6 +60,6 @@
   .venv\Scripts\python -m nodejs tests/tests.js
   ```
 
-  Node は venv 内の `nodejs-bin` に入っている。システムには入っていない。
+  Node は venv 内の `nodejs-bin` に入っている。システムには入っていない。venv のパッケージは `requirements.txt` で管理する。
 - **テストでは `testConfig()` / `emptyWorld()` を使う。** 初期個体数 0、植物の自然発生なし、シード固定の世界が作れるので、必要な個体だけを置いて決定的に検証する。
 - **ブラウザでの確認には `.claude/launch.json` の `static` を使う。** `python -m http.server 8765` でローカルサーバーを起動する設定。

@@ -10,6 +10,7 @@
   var ui = {
     toggle: document.getElementById('toggle'),
     reset: document.getElementById('reset'),
+    download: document.getElementById('download'),
     speed: document.getElementById('speed'),
     speedLabel: document.getElementById('speedLabel'),
     plant: document.getElementById('countPlant'),
@@ -30,6 +31,17 @@
     world = Simulation.createWorld(CONFIG);
     draw();
   });
+  // 個体数推移の全履歴を CSV で保存する。ファイル名にシードとステップ数を入れ、
+  // 同じ条件を tools/run.js で再現できるようにする。
+  ui.download.addEventListener('click', function () {
+    var csv = Simulation.historyToCsv(world.history);
+    var blob = new Blob([csv], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ecosystem_seed' + world.seed + '_step' + world.steps + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); // ダウンロード開始前に破棄しないよう遅らせる
+  });
   ui.speed.addEventListener('input', function () {
     speed = Number(ui.speed.value);
     ui.speedLabel.textContent = '×' + speed;
@@ -37,7 +49,7 @@
 
   function draw() {
     renderWorld(fieldCtx, world);
-    renderChart(chartCtx, world.history, chart.width, chart.height);
+    renderChart(chartCtx, world.history.slice(-CONFIG.history.chartPoints), chart.width, chart.height);
     var c = Simulation.counts(world);
     ui.plant.textContent = c.plant;
     ui.herbivore.textContent = c.herbivore;
